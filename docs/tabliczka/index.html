@@ -447,23 +447,26 @@ const flip = k => { const [a,b] = ab(k); return Math.random()<.5 ? [a,b] : [b,a]
 /* ---------- start ---------- */
 function who() {
   P = null;
-  show(`<div class="who col"><h1>Kto dziś rusza na wyprawę?</h1><div class="row">${S.profiles.map(p => `<button class="p"><div>${hero(p)}</div>${esc(p.name)}<small>${p.days.length ? p.days.length+' '+plural(p.days.length,'dzień','dni','dni')+' nauki' : 'nowa wyprawa'}</small></button>`).join('')}</div><button class="soft" id="par">Dla rodzica</button>${WEB&&!APP?`<button class="go" id="inst">Zainstaluj na tablecie</button><p id="net">${netText()}</p>`:''}</div>`,
+  show(`<div class="who col"><h1>Kto dziś rusza na wyprawę?</h1><div class="row">${S.profiles.map(p => `<button class="p"><div>${hero(p)}</div>${esc(p.name)}<small>${p.days.length ? p.days.length+' '+plural(p.days.length,'dzień','dni','dni')+' nauki' : 'nowa wyprawa'}</small></button>`).join('')}</div><button class="soft" id="par">Dla rodzica</button>${WEB&&!APP?`<button class="go" id="inst">Zainstaluj na tablecie</button>`:''}${WEB&&(!APP||APK&&!offline)?`<p id="net">${netText()}</p>`:''}</div>`,
     { '.p': (_,i) => { P = S.profiles[i]; paint(P); view = stage2Open(P)&&introduced(P,0)?1:0; P.placed && (P.done.length||P.days.length||P.school?.length) ? home() : make(true); } });
   if (WEB&&!APP) $('#inst').onclick = install;
   $('#par').onclick = gate;
 }
 /* ---------- wersja webowa: instalacja, praca bez internetu ---------- */
 let installEvent = null, offline = false, got = 0;
-const APP = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches, UA = navigator.userAgent;
+/* APK: aplikacja z pliku, która otwiera tę samą stronę. */
+const APK = /WyspyApka/.test(navigator.userAgent), APP = APK || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches, UA = navigator.userAgent;
 /* Czytniki kodów QR i inne przeglądarki często nie potrafią instalować i mają osobny zapis postępów. */
-const CHROME = /Chrome\/\d/.test(UA) && !/; wv\)|OPR\/|EdgA\/|SamsungBrowser|DuckDuckGo|YaBrowser|Firefox/.test(UA), ANDROID = /Android/.test(UA);
+const CHROME = /Chrome\/\d/.test(UA) && !/; wv\)|OPR\/|EdgA\/|SamsungBrowser|DuckDuckGo|YaBrowser|Firefox/.test(UA),
+  /* Chrome na tablecie w trybie „Wersja na komputer” podaje się za Linuksa. */
+  ANDROID = /Android/.test(UA) || /Linux/.test(UA) && navigator.maxTouchPoints > 0;
 const netText = () => offline ? 'Gra jest zapisana na tablecie i działa bez internetu.' : `Pobieranie gry na tablet: ${got}%. Zostaw ją na chwilę otwartą.`;
 const netShow = () => { const e = $('#net'); if (e) e.textContent = netText(); };
 async function install() {
   const e = installEvent;
   if (e) { installEvent = null; e.prompt(); await e.userChoice.catch(()=>{}); return; }
   const link = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
-  show(`<div class="col" style="background:var(--cl)"><h1>Jak dodać ikonę gry</h1>${CHROME||!ANDROID ? `<ol class="tip how"><li>Dotknij trzech kropek w prawym górnym rogu Chrome.</li><li>Wybierz „Dodaj do ekranu głównego” albo „Zainstaluj aplikację”.</li><li>Potwierdź przyciskiem „Zainstaluj”.</li><li>Zamknij Chrome i uruchom grę z nowej ikony.</li></ol>` : `<p class="tip">Gra otworzyła się w innej przeglądarce niż Chrome. Tutaj nie da się jej dobrze zainstalować, a postępy zapisałyby się osobno.</p><a class="go link2" href="${esc(link)}">Otwórz w Chrome</a>`}</div>`,{},who);
+  show(`<div class="col" style="background:var(--cl)"><h1>Instalacja na tablecie</h1>${!ANDROID ? `<ol class="tip how"><li>Otwórz menu przeglądarki.</li><li>Wybierz „Dodaj do ekranu głównego” albo „Zainstaluj”.</li></ol>` : CHROME ? `<ol class="tip how"><li>Dotknij „Pobierz aplikację”.</li><li>Otwórz pobrany plik wyspy-tabliczki.apk.</li><li>Jeśli tablet o to zapyta, pozwól Chrome instalować aplikacje.</li><li>Dotknij „Zainstaluj”, a potem „Otwórz”.</li></ol><a class="go link2" id="apk" href="../wyspy-tabliczki.apk" download>Pobierz aplikację</a><p class="tip"><b>Tablet z kontem dziecka w Family Link:</b> rodzic najpierw otwiera Family Link na swoim telefonie, wybiera dziecko i ten tablet, a potem włącza „Aplikacje z nieznanych źródeł”. Po instalacji można to wyłączyć.</p><p class="tip"><b>Dziecko już grało w Chrome?</b> Zapisz kopię w panelu rodzica, a potem wczytaj ją w panelu rodzica w aplikacji.</p>` : `<p class="tip">Gra otworzyła się w innej przeglądarce niż Chrome. Tutaj nie da się jej dobrze zainstalować, a postępy zapisałyby się osobno.</p><a class="go link2" href="${esc(link)}">Otwórz w Chrome</a>`}</div>`,{},who);
 }
 if (WEB) {
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
@@ -863,7 +866,7 @@ function parent() {
    <label>Termin etapu 1–5 <input type="date" id="g0" value="${S.goal[0]}"></label><label>Termin etapu 6–10 <input type="date" id="g1" value="${S.goal[1]}"></label>
    <label>Głos lektora <input type="checkbox" id="vo" ${S.voice!==false?'checked':''}></label><label>Dźwięki gry <input type="checkbox" id="sn" ${S.sound?'checked':''}></label>
    <div class="row" style="justify-content:flex-start"><button class="soft" id="ex">Dodatkowa lekcja dziś</button>${stage2Open(p)?'':'<button class="soft" id="o2">Otwórz etap 6–10 już teraz</button>'}${!FRAMED?'':'<button class="soft" id="nx">Podgląd: przejdź do jutra</button>'}</div><p id="info" role="status">${FRAMED?`Data w aplikacji: ${say(t)}.`:''}</p></section>
-   <section class="set"><h2>Kopia zapasowa</h2><p>Postępy są zapisane tylko na tym tablecie. Zrób kopię od czasu do czasu, najlepiej na Dysk Google, i zawsze przed czyszczeniem danych Chrome.</p>
+   <section class="set"><h2>Kopia zapasowa</h2><p>Postępy są zapisane tylko na tym tablecie. Zrób kopię od czasu do czasu, najlepiej na Dysk Google, i zawsze przed ${APK?'odinstalowaniem aplikacji':'czyszczeniem danych Chrome'}.</p>
    <div class="row" style="justify-content:flex-start">${WEB?'<button class="soft" id="bs">Zapisz kopię</button>':''}<label class="soft file">Wczytaj kopię<input type="file" id="bl" accept=".json,application/json"></label></div><p id="bi" role="status"></p>${WEB?`<p id="net">${netText()}</p>`:''}</section></div>`,
   { '#x':who, '.tabs button':(_,i)=>{pi=i;parent()},
     '#ex':()=>{ const i = nextLesson(p,t); if (i==null) return $('#info').textContent = 'Teraz nie ma kolejnej lekcji do dodania.'; p.extra = t; if (p.day?.d===t) { p.day.warm = true; p.day.learn = false; p.day.game = false; p.day.lesson = p.day.lesson!=null&&!p.done.includes(p.day.lesson)?p.day.lesson:i; } save(); $('#info').textContent = `Gotowe. Lekcja ${LESSONS[i].t} czeka na mapie.`; },
@@ -876,6 +879,7 @@ function parent() {
   };
   if (WEB) $('#bs').onclick = async () => {
     const d = new Date(), name = `tabliczka-kopia-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`, blob = new Blob([JSON.stringify(S)],{type:'application/json'});
+    if (APK) { window.onTabletSaved = done => { const e = $('#bi'); if (e) e.textContent = done ? 'Kopia zapisana.' : 'Kopia nie została zapisana.'; }; return Tablet.save(name, JSON.stringify(S)); }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),9e3);
     $('#bi').textContent = `Kopia ${name} jest w folderze Pobrane.`;
   };
