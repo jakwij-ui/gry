@@ -379,7 +379,7 @@ const castle = `<path d="M-46 0v-52h12v8h10v-8h12v8h24v-8h12v8h10v-8h12V0z" fill
 
 /* Ekrany. */
 const app = document.getElementById('app'), KEY = 'wyspy-tabliczki-v1', TABLET = /WyspyTablet/.test(navigator.userAgent), FRAMED = window.top !== window, WEB = !TABLET && !FRAMED && location.protocol.startsWith('http');
-let keep = false, S, P = null, view = 0, timers = [], keyFn = null, backFn = null;
+let keep = false, stay = false, S, P = null, view = 0, timers = [], keyFn = null, backFn = null;
 const fresh = () => ({ v:1, shift:0, sound:true, voice:true, goal:['2027-01-10','2027-01-31'], profiles:[newProfile('a','Gracz 1','kot',3), newProfile('b','Gracz 2','smok',2)] });
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 const dayNo = (d=new Date()) => Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5);
@@ -393,9 +393,13 @@ const later = (f,ms) => { const t = setTimeout(f,ms); timers.push(t); return t; 
 const paint = p => { const c = COLORS[p.color%6], r = document.documentElement.style; r.setProperty('--c',c[1]); r.setProperty('--cd',c[1]); r.setProperty('--cl',c[2]); };
 function show(html, acts={}, back=null) {
   timers.forEach(clearTimeout); timers = []; if (!keep) hush(); keep = false; keyFn = null; backFn = back;
-  app.innerHTML = html; app.scrollTop = 0;
+  const y = stay ? app.scrollTop : 0; stay = false;
+  /* Usuwane pole nie może już zgłosić zmiany, bo rysowałoby ekran drugi raz. */
+  if (app.contains(document.activeElement)) document.activeElement.onchange = null;
+  app.innerHTML = html;
   if (back && app.firstElementChild.classList.contains('col')) { app.firstElementChild.classList.add('bk'); app.firstElementChild.insertAdjacentHTML('afterbegin',BACK); }
   $$('.wst').forEach(e => e.addEventListener('click', () => backFn && backFn()));
+  app.scrollTop = y;
   for (const s in acts) $$(s).forEach((e,i) => e.addEventListener('click', ev => acts[s](e,i,ev)));
 }
 let ac;
@@ -481,7 +485,7 @@ function startOver(i) {
     { '#a':()=>{ S.profiles[i] = newProfile(p.id,p.name,p.kind,p.color); save(); who(); } },parent);
 }
 function make(first, again) {
-  keep = !!again; // wybór koloru nie przerywa lektorowi
+  keep = stay = !!again; // wybór koloru nie przerywa lektorowi
   paint(P);
   const n = P.days.length;
   show(`<div class="col" style="background:var(--cl)"><h1>${first?'Wybierz bohatera':'Twój bohater'}</h1>${first?`<label class="name">Mam na imię <input id="me" maxlength="14" autocomplete="off" value="${/^Gracz \d$/.test(P.name)?'':esc(P.name)}"></label>`:''}<div style="height:min(230px,30vh);width:200px">${hero(P,'wow')}</div>
@@ -815,6 +819,7 @@ function result(s, n, pass, bad) {
 /* ---------- rodzic ---------- */
 let pi = 0;
 function parent() {
+  stay = !!$('.par'); // zmiana ustawienia nie przewija panelu na początek
   const p = S.profiles[pi], t = today(); paint(p);
   const s = introduced(p,0)&&share(p,0)===1 ? 1 : 0, left = daysLeft(p,s,t), end = t+left, slack = goalNo(s)-end, name = s?'6–10':'1–5';
   const got = stageFacts(s).filter(k=>mastered(p,k)).length, all = stageFacts(s).length;
