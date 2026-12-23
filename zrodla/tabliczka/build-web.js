@@ -9,6 +9,7 @@ for (const f of fs.readdirSync(icons)) fs.copyFileSync(path.join(icons,f),path.j
 for (const f of fs.readdirSync(voice)) if (f.endsWith('.mp3')) fs.copyFileSync(path.join(voice,f),path.join(out,'v',f));
 const files = [...fs.readdirSync(out).filter(f => fs.statSync(path.join(out,f)).isFile()), ...fs.readdirSync(path.join(out,'v')).map(f => 'v/'+f)].sort();
 const h = crypto.createHash('sha256'); for (const f of files) h.update(f).update(fs.readFileSync(path.join(out,f))); h.update(fs.readFileSync(here('web/sw.js')));
-const list = files.map(f => f==='index.html' ? './' : f).map(f => JSON.stringify(f)).join(',');
+const sum = f => crypto.createHash('sha256').update(fs.readFileSync(path.join(out,f))).digest('hex').slice(0,10);
+const list = files.map(f => `${JSON.stringify(f==='index.html' ? './' : f)}:'${sum(f)}'`).join(',');
 fs.writeFileSync(path.join(out,'sw.js'), fs.readFileSync(here('web/sw.js'),'utf8').replace('/*VERSION*/',h.digest('hex').slice(0,10)).replace('/*FILES*/',() => list));
 console.log(files.length,'plików w',out);

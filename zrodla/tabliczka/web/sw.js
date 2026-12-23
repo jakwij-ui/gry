@@ -1,9 +1,25 @@
 /* Zapisuje całą grę na urządzeniu. Listę plików i wersję wpisuje build-web.js. */
-const VERSION = '/*VERSION*/', FILES = [/*FILES*/], CACHE = 'tabliczka-' + VERSION;
+const VERSION = '/*VERSION*/', FILES = {/*FILES*/}, CACHE = 'tabliczka-' + VERSION, LIST = 'lista-plikow';
+const tell = async got => { for (const c of await self.clients.matchAll({ includeUncontrolled: true })) c.postMessage({ got }); };
 self.addEventListener('install', e => e.waitUntil((async () => {
-  const c = await caches.open(CACHE);
-  /* Małymi porcjami, żeby słabsze Wi-Fi nie zgubiło pliku. */
-  for (let i = 0; i < FILES.length; i += 8) await c.addAll(FILES.slice(i, i + 8).map(f => new Request(f, { cache: 'reload' })));
+  const c = await caches.open(CACHE), names = Object.keys(FILES), old = [];
+  for (const k of await caches.keys()) if (k.startsWith('tabliczka-') && k !== CACHE) { const o = await caches.open(k), l = await o.match(LIST); if (l) old.push([o, await l.json()]); }
+  let done = 0;
+  const one = async f => {
+    if (!await c.match(f)) {
+      /* Plik bez zmian bierzemy z poprzedniej wersji, a resztę pobieramy z trzema próbami. */
+      let r; for (const [o, l] of old) if (!r && l[f] === FILES[f]) r = await o.match(f);
+      for (let n = 0; !r; n++) {
+        try { r = await fetch(new Request(f, { cache: 'reload' })); if (!r.ok) throw new Error(r.status); }
+        catch (x) { r = null; if (n === 2) throw x; await new Promise(z => setTimeout(z, 1500 * (n + 1))); }
+      }
+      await c.put(f, r);
+    }
+    tell(Math.round(100 * ++done / names.length));
+  };
+  /* Po trzy naraz, żeby zostało miejsce na głos lektora, gdy dziecko już gra. */
+  const q = [...names]; await Promise.all([1, 2, 3].map(async () => { while (q.length) await one(q.shift()); }));
+  await c.put(LIST, new Response(JSON.stringify(FILES)));
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
