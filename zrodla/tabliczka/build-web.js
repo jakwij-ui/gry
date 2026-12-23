@@ -1,7 +1,8 @@
 // Składa stronę do publikacji. Użycie: node build-web.js <katalog z fontami> <katalog z nagraniami> <katalog z ikonami> <katalog strony>
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFileSync } = require('child_process');
 const [,,fonts,voice,icons,site] = process.argv, out = path.join(site,'tabliczka'), here = f => path.join(__dirname,f);
-fs.rmSync(out,{recursive:true,force:true}); fs.mkdirSync(path.join(out,'v'),{recursive:true});
+if (fs.existsSync(out)) throw new Error('Podaj nowy, pusty katalog: ' + out);
+fs.mkdirSync(path.join(out,'v'),{recursive:true});
 execFileSync('node',[here('build.js'),fonts,path.join(out,'index.html'),voice,'web']);
 fs.copyFileSync(here('web/start.html'),path.join(site,'index.html')); fs.writeFileSync(path.join(site,'.nojekyll'),'');
 fs.copyFileSync(here('web/manifest.webmanifest'),path.join(out,'manifest.webmanifest'));

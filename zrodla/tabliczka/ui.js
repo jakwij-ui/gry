@@ -37,6 +37,26 @@ function tone(kind) {
   } catch {}
 }
 addEventListener('keydown', e => { if (keyFn && !e.target.matches('input') && (/^\d$/.test(e.key) || ['Enter','Backspace'].includes(e.key))) { e.preventDefault(); keyFn(e.key); } });
+/* Pewny dotyk: przeglądarka porzuca kliknięcie, gdy palec lekko się przesunie albo zostanie na przycisku dłużej.
+   Jeśli puścił go nad tym samym przyciskiem albo tuż obok, a ekran się nie przewinął, klikamy sami.
+   Puszczenie nad innym przyciskiem liczy się tylko dla dużych przycisków .go. */
+{
+  let press = null, mute = false;
+  const at = e => e.target.closest?.('button,a.go');
+  addEventListener('pointerdown', e => { mute = false; const el = e.isPrimary && e.pointerType!=='mouse' ? at(e) : null; press = el && { el, id:e.pointerId, x:e.clientX, y:e.clientY, top:app.scrollTop }; }, true);
+  addEventListener('pointercancel', () => press = null, true);
+  addEventListener('pointerup', e => {
+    const p = press; press = null;
+    if (!p || p.id!==e.pointerId || Math.hypot(e.clientX-p.x,e.clientY-p.y)>60 || app.scrollTop!==p.top) return;
+    const over = document.elementFromPoint(e.clientX,e.clientY)?.closest('button,a.go');
+    if (over && over!==p.el && !p.el.classList.contains('go')) return;
+    press = p;
+    setTimeout(() => { if (press!==p) return; press = null; if (p.el.isConnected && !p.el.disabled) { mute = true; p.el.click(); } }, 90);
+  }, true);
+  /* Zwykłe kliknięcie przyszło: nic nie dokładamy. Spóźnione po naszym: pomijamy. */
+  addEventListener('click', e => { if (!e.isTrusted) return; press = null; if (mute) { mute = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  addEventListener('contextmenu', e => { if (at(e)) e.preventDefault(); });
+}
 /* Przycisk Wstecz na tablecie. Zwraca true, gdy aplikacja sama go obsłużyła. */
 window.onTabletBack = () => { if (backFn) { backFn(); return true; } return false; };
 const BACK = '<button class="wst"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M14 4 5 13l9 9M6 13h17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>Wstecz</button>';
@@ -71,7 +91,9 @@ if (WEB) {
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('message', e => { if (typeof e.data?.got==='number') { got = e.data.got; netShow(); } });
-    navigator.serviceWorker.register('sw.js').then(r => addEventListener('visibilitychange', () => document.visibilityState==='visible' && r.update().catch(()=>{}))).catch(()=>{});
+    /* Najpierw gra, dopiero po chwili pobieranie całości w tle. */
+    const start = () => navigator.serviceWorker.register('sw.js').then(r => addEventListener('visibilitychange', () => document.visibilityState==='visible' && r.update().catch(()=>{}))).catch(()=>{});
+    had ? start() : setTimeout(start,4000);
     navigator.serviceWorker.ready.then(() => { offline = true; netShow(); });
     /* Nowa wersja wchodzi od razu tylko na ekranie wyboru gracza, żeby nie przerwać dziecku nauki. */
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !P && $('.who')) location.reload(); });
@@ -113,7 +135,7 @@ function make(first, again) {
    <div class="row">${COLORS.map((c,i)=>`<button class="swatch ${i===P.color?'on':''}" style="background:${c[0]}" aria-label="Kolor ${i+1}"></button>`).join('')}</div>
    <div class="gear kinds">${KINDS.map(k=>`<button class="${k===P.kind?'on':''}"><div>${hero({...P,kind:k,wear:null})}</div>${k}</button>`).join('')}</div>
    ${first?'':`<h2>Skarby z wypraw: ${Math.min(n,GEAR.length)} z ${GEAR.length}</h2><div class="gear things">${GEAR.map((g,i)=>`<button ${i<n?'':'disabled'} class="${g===P.wear?'on':''}"><div>${i<n?hero({...P,wear:g}):'<svg viewBox="0 0 60 60" height="80"><path d="M12 26h36v26H12zM20 26v-8q10-14 20 0v8" fill="none" stroke="#17324d" stroke-width="6"/></svg>'}</div>${i<n?g:'dzień '+(i+1)}</button>`).join('')}</div>`}
-   <div class="row">${first?EAR:''}<button class="go" id="ok">${first?'Ruszamy!':'Gotowe'}</button></div></div>`,
+   <div class="row ${first?'stick':''}">${first?EAR:''}<button class="go" id="ok">${first?'Ruszamy!':'Gotowe'}</button></div></div>`,
   { '.swatch':(_,i)=>{P.color=i;save();make(first,true)}, '.kinds button':(_,i)=>{P.kind=KINDS[i];save();make(first,true)}, '.things button':(_,i)=>{P.wear=P.wear===GEAR[i]?null:GEAR[i];save();make(first,true)}, '#ok':()=>{P.placed=true;save();home()} }, first?who:home);
   $$('.ear').forEach(e => e.onclick = () => speak('hello'));
   if (first) { $('#me').oninput = e => { P.name = e.target.value.trim()||P.name; save(); }; if (!again) speak('hello'); }

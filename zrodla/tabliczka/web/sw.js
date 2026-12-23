@@ -17,8 +17,8 @@ self.addEventListener('install', e => e.waitUntil((async () => {
     }
     tell(Math.round(100 * ++done / names.length));
   };
-  /* Po trzy naraz, żeby zostało miejsce na głos lektora, gdy dziecko już gra. */
-  const q = [...names]; await Promise.all([1, 2, 3].map(async () => { while (q.length) await one(q.shift()); }));
+  /* Po dwa naraz, żeby wolniejszy tablet nadążał z grą i głosem lektora. */
+  const q = [...names]; await Promise.all([1, 2].map(async () => { while (q.length) await one(q.shift()); }));
   await c.put(LIST, new Response(JSON.stringify(FILES)));
   await self.skipWaiting();
 })()));
