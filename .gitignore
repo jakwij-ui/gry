@@ -2,3 +2,4 @@ node_modules/
 *.p12
 haslo.txt
 *.apk
+!docs/wyspy-tabliczki.apk
