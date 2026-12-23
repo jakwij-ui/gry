@@ -13,7 +13,7 @@ const $ = s => app.querySelector(s), $$ = s => [...app.querySelectorAll(s)];
 const later = (f,ms) => { const t = setTimeout(f,ms); timers.push(t); return t; };
 const paint = p => { const c = COLORS[p.color%6], r = document.documentElement.style; r.setProperty('--c',c[1]); r.setProperty('--cd',c[1]); r.setProperty('--cl',c[2]); };
 function show(html, acts={}, back=null) {
-  timers.forEach(clearTimeout); timers = []; if (!keep) hush(); keep = false; keyFn = null; backFn = back;
+  timers.forEach(clearTimeout); timers = []; free(); if (!keep) hush(); keep = false; keyFn = null; backFn = back;
   const y = stay ? app.scrollTop : 0; stay = false;
   /* Usuwane pole nie może już zgłosić zmiany, bo rysowałoby ekran drugi raz. */
   if (app.contains(document.activeElement)) document.activeElement.onchange = null;
@@ -128,7 +128,7 @@ function gate() {
 function startOver(i) {
   const p = S.profiles[i], n = p.days.length;
   show(`<div class="col" style="background:var(--cl)"><h1>${esc(p.name)} zaczyna od nowa?</h1><p class="tip">Znikną postępy tego gracza${n?` (dni nauki: ${n})`:''}, skarby i ukończone lekcje. Wybór bohatera i wszystkie objaśnienia lektora pojawią się jeszcze raz. Postępy drugiego dziecka zostaną.</p><button class="go" id="a">Tak, zacznij od nowa</button></div>`,
-    { '#a':()=>{ S.profiles[i] = newProfile(p.id,p.name,p.kind,p.color); save(); who(); } },parent);
+    { '#a':()=>{ told.clear(); S.profiles[i] = newProfile(p.id,p.name,p.kind,p.color); save(); who(); } },parent);
 }
 function make(first, again) {
   keep = stay = !!again; // wybór koloru nie przerywa lektorowi
@@ -253,21 +253,21 @@ function place(v, svg = $('.dots')) {
 const glue = s => s.replace(/ ([×]) /g,'\u00a0$1\u00a0');
 function explain(k, steps, exit, next, title, back=exit) {
   const [a,b] = ab(k), sc = scenes(k);
-  show(`<div class="play">${stepsBar(steps)}<div class="col"><h2>${title}</h2><div class="big">${a} × ${b} = ${a*b}</div>${DOTS}<p class="tip">${glue(hint(k))}${a!==b?`<br>${b} × ${a} to tyle samo.`:''}</p><div class="row">${EAR}<button class="go" id="a">Pamiętam</button></div></div></div>`,{ '.x':exit, '#a':next, '.ear':()=>run() },back);
+  show(`<div class="play">${stepsBar(steps)}<div class="col"><h2>${title}</h2><div class="big">${a} × ${b} = ${a*b}</div>${DOTS}<p class="tip">${glue(hint(k))}${a!==b?`<br>${b} × ${a} to tyle samo.`:''}</p><div class="row">${EAR}<button class="go" id="a">Pamiętam</button></div></div></div>`,{ '.x':exit, '#a':next, '.ear':()=>run(true) },back);
   let mine = [];
-  const run = () => {
+  const run = again => {
     mine.forEach(clearTimeout); $('.dots').innerHTML = ''; place(sc[0]);
-    const len = speak('f'+k) || 3.2;
+    const len = tell('f'+k,'#a',again) || 3.2;
     mine = sc.slice(1).map((v,i) => later(()=>place(v), 1000*len*(i+1)/sc.length));
   };
   run();
-  later(()=>{ keyFn = x => x==='Enter' && next(); },300);
+  later(()=>{ keyFn = x => x==='Enter' && !$('#a').disabled && next(); },300);
 }
 
 /* ---------- głos ---------- */
 const VOICE = /*VOICE*/{}; // długość nagrań w sekundach, wpisuje build.js
 let talk = null, line = null;
-document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); free(); } });
 const EAR = '<button class="ear" aria-label="Posłuchaj jeszcze raz"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M3 11h6l8-7v22l-8-7H3z" fill="currentColor"/><path d="M21 10q4 5 0 10M24 6q8 9 0 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>';
 function hush() { if (talk) { talk.pause(); talk = null; } }
 /* Zwraca długość nagrania albo 0, gdy lektor milczy. */
@@ -277,10 +277,33 @@ function speak(id) {
   const a = talk = new Audio(`v/${id}.mp3`);
   /* Przy słabym Wi-Fi plik potrafi się nie wczytać za pierwszym razem. */
   a.onerror = () => later(() => { if (talk===a) { a.onerror = null; a.load(); a.play().catch(()=>{}); } }, 700);
-  a.play().catch(()=>{});
+  a.addEventListener('ended', () => { told.add(card(id)); if (lock?.a===a) free(); });
+  a.play().catch(e => { if (e.name==='NotAllowedError' && lock?.a===a) free(); });
   return VOICE[id];
 }
-function once(id, line=id, times=1) { P.heard = P.heard||{}; const n = P.heard[id]||0; if (n>=times) return; P.heard[id] = n+1; save(); speak(line); }
+/* Karta z objaśnieniem: przyciski `sel` czekają, aż lektor skończy. Kartę wysłuchaną dziś do końca można minąć od razu.
+   Gdy lektor milczy, nie wystartuje albo coś mu przerwie, przyciski się odblokowują. `again`: powtórka głośnikiem. */
+let lock = null;
+const told = new Set(), card = id => `${P?.id} ${today()} ${id}`;
+function free() {
+  if (!lock) return;
+  const l = lock; lock = null; l.timers.forEach(clearTimeout);
+  l.els.forEach(([e,text]) => { e.disabled = false; e.classList.remove('waits','runs'); if (text) e.textContent = text; });
+}
+function tell(id, sel, again=false) {
+  const held = !!lock; free();
+  const len = speak(id), a = talk;
+  if (!len || (again && !held) || told.has(card(id))) return len;
+  const els = $$(sel);
+  lock = { a, els: els.map(e => {
+    const text = els.length===1 && e.textContent;
+    if (text) { e.style.minWidth = e.offsetWidth+'px'; e.textContent = 'Posłuchaj…'; }
+    e.style.setProperty('--len',len+'s'); e.disabled = true; e.classList.add('waits'); return [e,text];
+  }), timers: [setTimeout(() => { if (lock?.a===a && !a.currentTime) free(); },4000), setTimeout(() => { if (lock?.a===a) free(); },1000*len+6000)] };
+  a.addEventListener('playing', () => { if (lock?.a===a) els.forEach(e => e.classList.add('runs')); });
+  return len;
+}
+function once(id, line=id, times=1, sel) { P.heard = P.heard||{}; const n = P.heard[id]||0; if (n>=times) return; P.heard[id] = n+1; save(); sel ? tell(line,sel) : speak(line); }
 
 const AGAIN = '<button class="soft agn"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M23 14a9 9 0 1 1-3-6.7" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M24 2v9h-9z" fill="currentColor"/></svg>Jeszcze raz</button>';
 
@@ -299,14 +322,15 @@ function school(i, done, exit, j=0) {
     $('.steps i').style.width = j/L.s.length*100+'%';
     $('.big').textContent = x.e||'\u00a0'; $('.tip').textContent = glue(x.s);
     if (x.q) $('.dots').innerHTML = '';
-    place(x.v); speak(`l${i}-${j}`);
+    place(x.v);
     $('.act').innerHTML = EAR + (x.q ? x.o.map(n=>`<button class="go n">${n}</button>`).join('') : `<button class="go n">${x.b||'Dalej'}</button>`);
-    $('.ear').onclick = () => speak(`l${i}-${j}`);
+    $('.ear').onclick = () => tell(`l${i}-${j}`,'.n',true);
     $$('.n').forEach((e,n) => e.onclick = () => {
       if (!x.q) { tone('tap'); return next(); }
       if (x.o[n]===x.q) { tone('ok'); return next(); }
       tone('no'); e.disabled = true; e.style.opacity = .35; $('.tip').textContent = LINES.again; speak('again');
     });
+    tell(`l${i}-${j}`,'.n');
   };
   step();
 }
@@ -373,8 +397,8 @@ function games(free) {
 }
 function rules(i, free) {
   const go = () => [balloons,pairs,race][i](free);
-  show(`<div class="col" style="background:var(--cl)"><div style="height:min(230px,32vh);width:200px">${hero(P)}</div><h1>${RULES[i][0]}</h1><p class="tip">${RULES[i][1]}</p><div class="row">${EAR}<button class="go" id="a">Gramy!</button></div></div>`,{ '#a':go, '.ear':()=>speak('r'+i) },()=>games(free));
-  once('r'+i,'r'+i,2);
+  show(`<div class="col" style="background:var(--cl)"><div style="height:min(230px,32vh);width:200px">${hero(P)}</div><h1>${RULES[i][0]}</h1><p class="tip">${RULES[i][1]}</p><div class="row">${EAR}<button class="go" id="a">Gramy!</button></div></div>`,{ '#a':go, '.ear':()=>tell('r'+i,'#a',true) },()=>games(free));
+  once('r'+i,'r'+i,2,'#a');
 }
 function finish(free, line, again) {
   const d = day(); tone('win');
